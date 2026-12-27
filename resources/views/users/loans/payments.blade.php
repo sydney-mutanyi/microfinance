@@ -65,6 +65,7 @@
             <input type="date" id="{{ $modalId }}Date" name="payment_date" class="ui-input" value="{{ $returned ? old('payment_date') : now('Africa/Nairobi')->toDateString() }}" required>
             @if ($returned) @error('payment_date')<span class="ui-error">{{ $message }}</span>@enderror @endif
         </div>
+        <x-payment-method :id="$modalId" :returned="$returned" />
     </x-modal>
 @endforeach
 @endsection

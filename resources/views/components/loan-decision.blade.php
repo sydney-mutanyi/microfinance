@@ -1,6 +1,6 @@
 {{--
     Approve or Reject button for a pending loan. Both ask for confirmation, naming the client and amount.
-    Rejecting a loan that LAF was paid for also asks whether to return or keep that LAF.
+    Rejecting asks for the reason and, if LAF was paid for the loan, whether to return or keep it.
 --}}
 @props(['loan', 'decision'])
 
@@ -10,11 +10,12 @@
     $laf = $approve ? 0 : $loan->lafPaid();
     $buttonClasses = ['ui-btn', 'ui-btn-primary' => $approve, 'ui-btn-quiet-danger' => !$approve];
 @endphp
-@if ($laf > 0)
+@if (!$approve)
     @php $modalId = 'rejectLoan'.$loan->id; @endphp
     <button type="button" data-bs-toggle="modal" data-bs-target="#{{ $modalId }}" {{ $attributes->class($buttonClasses) }}>Reject</button>
     <div style="white-space: normal; text-align: left;">
         <x-modal :id="$modalId" title="Reject this loan?" :subtitle="$summary" :action="route('loan.reject', $loan->id)" submit="Reject Loan">
+            @if ($laf > 0)
             <fieldset class="wide">
                 <legend class="ui-label">The client paid Ksh {{ number_format($laf, 2) }} LAF for this loan. What should happen to it?</legend>
                 <label class="d-flex mb-2" style="gap: 8px;">
@@ -26,13 +27,14 @@
                     <span>Keep it</span>
                 </label>
             </fieldset>
+            @endif
+            <x-field name="rejection_reason" :id="$modalId.'Reason'" label="Reason" type="textarea" rows="2" maxlength="500" wide required />
         </x-modal>
     </div>
 @else
-    <form method="POST" action="{{ route($approve ? 'approveLoan' : 'loan.reject', $loan->id) }}"
-        data-confirm="{{ $summary }}." data-confirm-title="{{ $approve ? 'Approve this loan?' : 'Reject this loan?' }}"
-        data-confirm-button="{{ $approve ? 'Approve Loan' : 'Reject Loan' }}" @if (!$approve) data-danger @endif>
+    <form method="POST" action="{{ route('approveLoan', $loan->id) }}"
+        data-confirm="{{ $summary }}." data-confirm-title="Approve this loan?" data-confirm-button="Approve Loan">
         @csrf
-        <button type="submit" {{ $attributes->class($buttonClasses) }}>{{ $approve ? 'Approve' : 'Reject' }}</button>
+        <button type="submit" {{ $attributes->class($buttonClasses) }}>Approve</button>
     </form>
 @endif

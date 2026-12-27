@@ -41,7 +41,7 @@ class ClientController extends Controller
                 // Get total pending LAF payments (clients who haven't fully paid LAF)
                 $pendingLafPayments = Loan::where('laf_balance_due', '>', 0)->count();
 
-                $totalIncome = Transaction::where('category', 'income')->sum('amount');
+                $totalIncome = Transaction::counted()->where('category', 'income')->sum('amount');
                 $totalExpenditure = Expense::sum('amount');
 
                 $clients = Client::orderBy('created_at', 'desc')->get();

@@ -36,6 +36,7 @@ class PenaltyController extends Controller
             'date' => $validated['penalty_date'],
             'description' => 'Penalty' . ($loan ? " for loan {$loan->loan_no}" : '') . ': ' . $validated['penalty_reason'],
             'category' => 'income',
+            'loan_id' => $loan?->id,
         ]);
 
         return redirect()->back()->with('success', 'Penalty payment of Ksh ' . number_format($validated['penalty_amount'], 2) . ' recorded.');

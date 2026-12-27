@@ -12,7 +12,7 @@
         ['Awaiting Approval', number_format($loans()->where('status', 'pending')->count()), route('loans.index', ['status' => 'pending'])],
         ['Active Loans', number_format($loans()->where('status', 'approved')->count()), route('loans.index', ['status' => 'approved'])],
         // Income is for admins only, like the Income Report
-        ...($isAdmin ? [['Total Income', 'Ksh '.number_format(\App\Models\Transaction::where('category', 'income')->sum('amount'), 0), route('getTransactionReport')]] : []),
+        ...($isAdmin ? [['Total Income', 'Ksh '.number_format(\App\Models\Transaction::counted()->where('category', 'income')->sum('amount'), 0), route('getTransactionReport')]] : []),
         [$isAdmin ? 'Total Expenses' : 'My Expenses', 'Ksh '.number_format($expenses->sum('amount'), 0), route('expense.index')],
     ];
     $recentLoans = $loans()->with('client')->latest()->take(10)->get();

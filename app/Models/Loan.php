@@ -46,10 +46,15 @@ class Loan extends Model
         'created_by',
         'loan_product_id',
         'product_rules',
+        'decided_by',
+        'decided_by_name',
+        'decided_at',
+        'rejection_reason',
     ];
 
     protected $casts = [
         'product_rules' => 'array',
+        'decided_at' => 'datetime',
     ];
 
     public function product()
@@ -178,7 +183,7 @@ class Loan extends Model
 
     /** What should have been paid before a date, less what was paid. Takes the date as its one binding. */
     private const ARREARS_SQL = '(COALESCE((SELECT SUM(s.amount_due) FROM repayment_schedules s WHERE s.loan_id = loans.id AND s.due_date < ?), 0)'
-        . ' - COALESCE((SELECT SUM(p.amount_paid) FROM loan_payments p WHERE p.loan_id = loans.id), 0))';
+        . ' - COALESCE((SELECT SUM(p.amount_paid) FROM loan_payments p WHERE p.loan_id = loans.id AND p.reversed_at IS NULL), 0))';
 
     /** Approved loans behind on their payments. A payment is late from the day after it is due. */
     public function scopeOverdue($query)
@@ -408,9 +413,16 @@ class Loan extends Model
         return round((float) $this->lafPayments->sum('payment_amount'), 2);
     }
 
+    /** What approving or rejecting a loan records about who did it. */
+    public static function decidedNow(): array
+    {
+        return ['decided_by' => auth()->id(), 'decided_by_name' => auth()->user()->name, 'decided_at' => now()];
+    }
+
+    /** Payments that count; reversed ones are left out. */
     public function payments()
     {
-        return $this->hasMany(LoanPayment::class);
+        return $this->hasMany(LoanPayment::class)->counted();
     }
 
     public function guarantors()

@@ -73,6 +73,10 @@ Route::middleware(['auth', 'role:admin,officer'])->group(function () {
         Route::post('loans/{loan}/waivers', [\App\Http\Controllers\Admin\LoanWaiverController::class, 'store'])->name('loan-waivers.store');
         Route::delete('loans/{loan}/waivers/{waiver}', [\App\Http\Controllers\Admin\LoanWaiverController::class, 'destroy'])->name('loan-waivers.destroy');
 
+        // Correct money recorded by mistake
+        Route::post('loan-payments/{payment}/reverse', [\App\Http\Controllers\Admin\ReversalController::class, 'loanPayment'])->name('loan-payments.reverse');
+        Route::post('transactions/{transaction}/reverse', [\App\Http\Controllers\Admin\ReversalController::class, 'transaction'])->name('transactions.reverse');
+
         // Setup lists
         Route::resource('groups', \App\Http\Controllers\Admin\GroupController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::resource('expense-types', \App\Http\Controllers\Admin\ExpenseTypeController::class)->only(['index', 'store', 'update', 'destroy']);

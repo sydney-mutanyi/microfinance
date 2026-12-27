@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsMoney;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Transaction extends Model
 {
-    use HasFactory;
+    use HasFactory, RecordsMoney;
 
 
     protected $fillable = [
@@ -16,7 +17,9 @@ class Transaction extends Model
         'type',
         'description',
         'date',
-        'category'
+        'category',
+        'loan_id',
+        'loan_payment_id',
     ];
 
     /** The kinds of income as stored in 'type', with the names shown to staff. */
@@ -38,6 +41,11 @@ class Transaction extends Model
     public function getTypeLabelAttribute(): string
     {
         return self::INCOME_TYPES[$this->type] ?? $this->type;
+    }
+
+    public function loan()
+    {
+        return $this->belongsTo(Loan::class);
     }
 
     public function client()

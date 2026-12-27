@@ -381,7 +381,7 @@ class LoanController extends Controller
         $counts = array_map(fn ($status) => (int) ($found[$status]->count ?? 0), array_combine($statuses, $statuses));
         $stats = [
             'lent' => $found->only(['approved', 'closed'])->sum('amount'),
-            'repaid' => (float) LoanPayment::whereIn('loan_id', (clone $query)->select('loans.id'))->sum('amount_paid'),
+            'repaid' => (float) LoanPayment::counted()->whereIn('loan_id', (clone $query)->select('loans.id'))->sum('amount_paid'),
             'balance' => (float) ($found['approved']->balance ?? 0),
         ];
         [$stats['overdue_count'], $stats['overdue']] = Loan::overdueTotals(clone $query);
@@ -412,17 +412,21 @@ class LoanController extends Controller
         $laf = $loan->lafPaid();
 
         // The admin decides each time whether LAF already paid goes back to the client
-        $request->validate(
-            ['laf_action' => [$laf > 0 ? 'required' : 'nullable', 'in:return,keep']],
-            ['laf_action.required' => 'Choose whether to return or keep the LAF.']
+        $validated = $request->validate(
+            [
+                'laf_action' => [$laf > 0 ? 'required' : 'nullable', 'in:return,keep'],
+                'rejection_reason' => 'required|string|max:500',
+            ],
+            ['laf_action.required' => 'Choose whether to return or keep the LAF.'],
+            ['rejection_reason' => 'reason']
         );
         $lafAction = $laf > 0 ? $request->input('laf_action') : null;
 
-        $rejected = DB::transaction(function () use ($loan, $laf, $lafAction) {
+        $rejected = DB::transaction(function () use ($loan, $laf, $lafAction, $validated) {
             // Conditional update: only a loan that is still pending can be rejected,
             // so the LAF can never be returned twice
             $rejected = Loan::whereKey($loan->id)->where('status', 'pending')
-                ->update(['status' => 'rejected', 'laf_on_rejection' => $lafAction]);
+                ->update(['status' => 'rejected', 'laf_on_rejection' => $lafAction, 'rejection_reason' => $validated['rejection_reason']] + Loan::decidedNow());
 
             if ($rejected && $lafAction === 'return') {
                 Client::whereKey($loan->client_id)->increment('laf_balance', $laf);
@@ -493,10 +497,14 @@ class LoanController extends Controller
         $validatedData = $request->validate([
             'amount_paid' => 'required|numeric|min:0.01',
             'payment_date' => 'required|date',
-
+            'payment_method' => ['required', Rule::in(array_keys(LoanPayment::METHODS))],
+            'payment_reference' => 'nullable|required_unless:payment_method,cash|string|max:100',
+        ], [
+            'payment_reference.required_unless' => 'Enter the M-Pesa code, bank or cheque number.',
         ]);
+        $reference = isset($validatedData['payment_reference']) ? Str::upper(trim($validatedData['payment_reference'])) : null;
 
-        return DB::transaction(function () use ($validatedData, $loanId) {
+        return DB::transaction(function () use ($validatedData, $loanId, $reference) {
             // Lock the loan so two payments cannot be applied to the same balance
             // Any officer may take a payment; viewing the loan stays with the officer who created it
             $loan = Loan::lockForUpdate()->findOrFail($loanId);
@@ -510,16 +518,22 @@ class LoanController extends Controller
                 return redirect()->back()->with('error', 'The payment is more than the remaining balance of ' . number_format($balance, 2) . '.');
             }
 
+            if ($reference && $loan->payments()->where('payment_reference', $reference)->exists()) {
+                return redirect()->back()->with('error', "A payment with reference {$reference} is already recorded on this loan.");
+            }
+
             $remainingBalance = round($balance - $amountPaid, 2);
 
             // Each payment covers principal and interest as split in the schedule
             $interestPaid = $loan->interestInPayment($amountPaid, $remainingBalance);
 
-            LoanPayment::create([
+            $payment = LoanPayment::create([
                 'loan_id' => $loan->id,
                 'amount_paid' => $amountPaid,
                 'payment_date' => $validatedData['payment_date'],
                 'remaining_balance' => $remainingBalance,
+                'payment_method' => $validatedData['payment_method'],
+                'payment_reference' => $reference,
             ]);
 
             $loan->updateLoanBalance($amountPaid);
@@ -531,6 +545,8 @@ class LoanController extends Controller
                 'type' => 'Fee',
                 'date' => $validatedData['payment_date'],
                 'description' => 'Interest payment for loan #' . $loan->id,
+                'loan_id' => $loan->id,
+                'loan_payment_id' => $payment->id,
             ]);
 
             return redirect()->back()->with('success', 'Payment made successfully and loan balance updated!');
@@ -683,6 +699,11 @@ class LoanController extends Controller
         try {
             // One approval per client at a time, so two loans cannot both pass the unpaid loans check
             Client::whereKey($loan->client_id)->lockForUpdate()->first();
+            $loan->refresh();
+            if ($loan->owesInsurance() || ($loan->loan_type === 'manual_fee' && !$loan->application_fee_paid)) {
+                DB::rollBack(); // a fee was reversed since the checks above
+                return redirect()->back()->with('error', 'A payment for this loan has just been reversed. Check the loan and try again.');
+            }
             if ($missing = $loan->missingRequirements()) {
                 DB::rollBack();
                 return redirect()->back()->with('error', "This loan cannot be approved yet. Still needed: {$missing}.");
@@ -690,7 +711,7 @@ class LoanController extends Controller
 
             // Proceed with loan approval
             // Conditional update: a second simultaneous approval changes nothing
-            if (!Loan::whereKey($loan->id)->where('status', 'pending')->update(['status' => 'approved'])) {
+            if (!Loan::whereKey($loan->id)->where('status', 'pending')->update(['status' => 'approved'] + Loan::decidedNow())) {
                 DB::rollBack();
                 return redirect()->back()->with('error', 'Only pending loans can be approved.');
             }
@@ -795,6 +816,7 @@ class LoanController extends Controller
                     'type' => 'Insurance',
                     'date' => $validated['insurance_date'],
                     'description' => 'Insurance for loan ' . $loan->loan_no,
+                    'loan_id' => $loan->id,
                     'category' => 'income',
                 ]);
             }
@@ -821,7 +843,11 @@ class LoanController extends Controller
 
         DB::beginTransaction();
         try {
-            $loan->update(['application_fee_paid' => true]);
+            // Conditional update: two clicks cannot record the fee twice
+            if (!Loan::whereKey($loan->id)->where('application_fee_paid', false)->update(['application_fee_paid' => true])) {
+                DB::rollBack();
+                return redirect()->back()->with('error', 'The application fee for this loan has already been paid.');
+            }
 
             Transaction::create([
                 'client_id' => $loan->client_id,
@@ -829,6 +855,7 @@ class LoanController extends Controller
                 'type' => 'Application Fee',
                 'date' => now(),
                 'description' => 'Manual Application Fee paid for loan #' . $loan->id,
+                'loan_id' => $loan->id,
             ]);
 
             DB::commit();

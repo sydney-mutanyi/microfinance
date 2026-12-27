@@ -57,6 +57,14 @@
                 <div class="info-card-label">Repayments</div>
                 <div class="info-card-value">{{ \App\Models\Loan::FREQUENCIES[$loan->repayment_frequency] }}</div>
             </div>
+            @if(in_array($loan->status, ['approved', 'closed', 'rejected']))
+            <div class="info-card">
+                <div class="info-card-label">{{ $loan->status === 'rejected' ? 'Rejected By' : 'Approved By' }}</div>
+                <div class="info-card-value">{{ $loan->decided_by_name ?? 'Not recorded' }}</div>
+                @if($loan->decided_at)<div class="muted small-text">{{ $loan->decided_at->timezone(\App\Support\ReportPeriod::ZONE)->format('M d, Y H:i') }}</div>@endif
+                @if($loan->rejection_reason)<div class="small-text">{{ $loan->rejection_reason }}</div>@endif
+            </div>
+            @endif
             @if($loan->product_rules)
             <div class="info-card">
                 <div class="info-card-label">Loan Product</div>
@@ -140,10 +148,26 @@
                             <th class="num">Interest</th>
                             <th class="num">Paid (Ksh)</th>
                             <th class="num">Balance</th>
+                            <th>Recorded</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse($loanRepayments as $x)
+                            @if($x->reversed_at)
+                            <tr>
+                                <td class="muted"><s>{{ \Carbon\Carbon::parse($x->payment_date)->format('M d, Y') }}</s></td>
+                                <td class="num muted">—</td>
+                                <td class="num muted">—</td>
+                                <td class="num muted"><s>{{ number_format($x->amount_paid, 2) }}</s></td>
+                                <td class="num muted">—</td>
+                                <td>
+                                    <span class="ui-badge bad">Reversed</span>
+                                    <small>{{ $x->paid_by }}{{ $x->paid_by ? ', ' : '' }}recorded by {{ $x->recorded_by_name ?? 'unknown' }}</small>
+                                    <small>By {{ $x->reversed_by_name }}, {{ $x->reversed_at->timezone(\App\Support\ReportPeriod::ZONE)->format('M d, Y H:i') }}: {{ $x->reversal_reason }}</small>
+                                </td>
+                            </tr>
+                            @continue
+                            @endif
                             @php $interestPaid = $loan->interestInPayment($x->amount_paid, $x->remaining_balance); @endphp
                             <tr>
                                 <td>{{ $x->payment_date ? \Carbon\Carbon::parse($x->payment_date)->format('M d, Y') : $x->payment_date }}</td>
@@ -151,10 +175,17 @@
                                 <td class="num">{{ number_format($interestPaid, 2) }}</td>
                                 <td class="num strong pos">{{ number_format($x->amount_paid, 2) }}</td>
                                 <td class="num strong">{{ number_format($x->remaining_balance, 2) }}</td>
+                                <td>
+                                    {{ $x->paid_by ?: '—' }}
+                                    <small>By {{ $x->recorded_by_name ?? 'unknown' }}</small>
+                                    @if(auth()->user()->role === 'admin')
+                                    <button type="button" class="ui-btn ui-btn-sm ui-btn-quiet-danger" data-bs-toggle="modal" data-bs-target="#reversePayment{{ $x->id }}">Reverse</button>
+                                    @endif
+                                </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="empty">
+                                <td colspan="6" class="empty">
                                     <i class="fas fa-inbox"></i>
                                     No repayment records found.
                                 </td>
@@ -358,7 +389,17 @@
     <x-modal id="addDepositModal" title="Loan Payment" :subtitle="$loan->loan_no.' for '.$loan->client->name.' '.$loan->client->lname" :action="route('loan.pay', $loan->id)" submit="Record Payment">
         <x-field name="amount_paid" label="Amount paid (Ksh)" type="number" step="0.01" min="0.01" :hint="'Loan balance: Ksh '.number_format($loan->loan_balance, 2)" required />
         <x-field name="payment_date" label="Payment date" type="date" required />
+        <x-payment-method id="loanPayment" />
     </x-modal>
+    @endif
+
+    @if(auth()->user()->role === 'admin')
+    @foreach($loanRepayments->whereNull('reversed_at') as $x)
+    <x-reverse-modal :id="'reversePayment'.$x->id" :action="route('loan-payments.reverse', $x)"
+        :subtitle="'Ksh '.number_format($x->amount_paid, 2).' paid on '.\App\Support\ReportPeriod::day($x->payment_date).', '.$loan->loan_no">
+        Ksh {{ number_format($x->amount_paid, 2) }} goes back on the loan balance{{ $loan->status === 'closed' ? ' and the loan opens again' : '' }}.
+    </x-reverse-modal>
+    @endforeach
     @endif
 
     @if($loan->owesInsurance() && in_array($loan->status, ['draft', 'pending']))

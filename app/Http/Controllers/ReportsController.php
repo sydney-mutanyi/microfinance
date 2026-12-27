@@ -42,7 +42,8 @@ class ReportsController extends Controller
             ->when($endDate, fn ($q) => $q->whereDate('date', '<=', $endDate));
 
         // Totals of each type for the same search and dates, whichever type is chosen
-        $found = (clone $query)->selectRaw('type, SUM(amount) AS total, COUNT(*) AS count')->groupBy('type')->get()->keyBy('type');
+        // Reversed transactions are listed but never counted
+        $found = (clone $query)->counted()->selectRaw('type, SUM(amount) AS total, COUNT(*) AS count')->groupBy('type')->get()->keyBy('type');
         $totals = collect(Transaction::INCOME_TYPES)
             ->filter(fn ($label, $key) => $found->has($key) || $key === $type || in_array($key, Transaction::MAIN_INCOME_TYPES))
             ->map(fn ($label, $key) => ['label' => $label, 'total' => (float) ($found[$key]->total ?? 0), 'count' => (int) ($found[$key]->count ?? 0)]);

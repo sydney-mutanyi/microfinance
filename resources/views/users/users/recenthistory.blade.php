@@ -146,8 +146,13 @@
                                 <td>
                                     <span class="ui-link" style="cursor:default;">{{ $x->loan->loan_no }}</span>
                                 </td>
+                                @if($x->reversed_at)
+                                <td class="num muted"><s>Ksh {{ number_format($x->amount_paid, 2) }}</s></td>
+                                <td class="num"><span class="ui-badge bad">Reversed</span></td>
+                                @else
                                 <td class="num strong pos">Ksh {{ number_format($x->amount_paid, 2) }}</td>
                                 <td class="num strong">Ksh {{ number_format($x->remaining_balance, 2) }}</td>
+                                @endif
                             </tr>
                         @empty
                             <tr>
