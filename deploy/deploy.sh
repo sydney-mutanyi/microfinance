@@ -1,7 +1,8 @@
 #!/bin/bash
 # Installs the app, or updates it when run again. Run as root on the web server, from the release branch:
 #   bash deploy/deploy.sh SITE_USER DOMAIN
-# The code stays where this script is; the site's folder becomes a link to its public part.
+# The code stays where this script is. The site's folder gets a small index.php that starts it, and links to
+# the css, js and images. The folder itself cannot be a link: Apache here refuses that.
 # The server's hardened kernel does not let root run Composer or let PHP run by root write files, so
 # nothing here runs Laravel: packages and tables come ready made from build-release.sh.
 set -euo pipefail
@@ -31,7 +32,8 @@ while :; do
     [ "$DIR" = / ] && break
     DIR=$(dirname "$DIR")
 done
-if [ ! -L "$DOCROOT" ] && [ -n "$(ls -A "$DOCROOT")" ]; then
+OURS=no; grep -qsF "$APP/public/index.php" "$DOCROOT/index.php" && OURS=yes
+if [ $OURS = no ] && [ -n "$(ls -A "$DOCROOT")" ]; then
     stop "$DOCROOT is not empty. Move its files away first."
 fi
 
@@ -84,25 +86,31 @@ chown -R "$SITE_USER:$SITE_USER" "$APP/storage" "$APP/public"
 chown "root:$SITE_USER" "$APP/.env"; chmod 640 "$APP/.env"
 
 step "Point the site at the app"
-NEW_LINK=no
-if [ ! -L "$DOCROOT" ]; then
-    NEW_LINK=yes
-    rmdir "$DOCROOT"   # works only on an empty folder
-    ln -s "$APP/public" "$DOCROOT"
-    chown -h "$SITE_USER:$SITE_USER" "$DOCROOT"
-fi
+ITEMS=()
+for item in "$APP"/public/* "$APP/public/.htaccess"; do ITEMS+=("$(basename "$item")"); done
+clear_site() { local name; for name in "${ITEMS[@]}"; do rm -f "$DOCROOT/$name"; done; }   # links and files only, never folders
+clear_site
+for name in "${ITEMS[@]}"; do
+    case $name in
+        index.php) printf "<?php\n\nrequire '%s';\n" "$APP/public/index.php" > "$DOCROOT/index.php" ;;
+        .htaccess) cp "$APP/public/.htaccess" "$DOCROOT/.htaccess" ;;
+        *) ln -s "$APP/public/$name" "$DOCROOT/$name" ;;
+    esac
+    chown -h "$SITE_USER:$SITE_USER" "$DOCROOT/$name"
+done
 
 step "Check"
 status() { curl -sk -m 20 -o /dev/null -w '%{http_code}' "https://$DOMAIN/$1" || true; }
-for path in login register .env composer.json; do printf '%-14s %s\n' "/$path" "$(status "$path")"; done
+for path in login css/ui.css .env composer.json; do printf '%-14s %s\n' "/$path" "$(status "$path")"; done
 stat -c '%n %U:%G %a' "$APP/.env"
 if [ "$(status login)" != 200 ]; then
     echo; echo "The login page did not open. Recent errors:"
     grep -h ERROR "$APP"/storage/logs/*.log 2>/dev/null | tail -n 3 | cut -c1-400 || true
-    if [ $NEW_LINK = yes ]; then
-        rm -f "$DOCROOT"   # only the link
-        install -d -o "$SITE_USER" -g nobody -m 750 "$DOCROOT"
-        echo "The site's folder was put back as it was."
+    tail -q -n 200 /usr/local/apache/logs/error_log /usr/local/apache/domlogs/"$DOMAIN"*error* 2>/dev/null \
+        | grep -F "/home/$SITE_USER/subs/$DOMAIN" | tail -n 4 | cut -c1-400 || true
+    if [ $OURS = no ]; then
+        clear_site
+        echo "The site's folder is empty again, as it was."
     fi
     echo "== STOPPED"; exit 1
 fi

@@ -156,7 +156,7 @@ CREATE TABLE `expense_types` (
 
 LOCK TABLES `expense_types` WRITE;
 /*!40000 ALTER TABLE `expense_types` DISABLE KEYS */;
-INSERT INTO `expense_types` VALUES (1,'2026-12-27 02:11:23','2026-12-27 02:11:23','Rent'),(2,'2026-12-27 02:11:23','2026-12-27 02:11:23','Salaries'),(3,'2026-12-27 02:11:23','2026-12-27 02:11:23','Transport'),(4,'2026-12-27 02:11:23','2026-12-27 02:11:23','Utilities'),(5,'2026-12-27 02:11:23','2026-12-27 02:11:23','Office Supplies'),(6,'2026-12-27 02:11:23','2026-12-27 02:11:23','Other');
+INSERT INTO `expense_types` VALUES (1,'2026-12-27 02:14:07','2026-12-27 02:14:07','Rent'),(2,'2026-12-27 02:14:07','2026-12-27 02:14:07','Salaries'),(3,'2026-12-27 02:14:07','2026-12-27 02:14:07','Transport'),(4,'2026-12-27 02:14:07','2026-12-27 02:14:07','Utilities'),(5,'2026-12-27 02:14:07','2026-12-27 02:14:07','Office Supplies'),(6,'2026-12-27 02:14:07','2026-12-27 02:14:07','Other');
 /*!40000 ALTER TABLE `expense_types` ENABLE KEYS */;
 UNLOCK TABLES;
 DROP TABLE IF EXISTS `expenses`;
@@ -218,7 +218,7 @@ CREATE TABLE `groups` (
 
 LOCK TABLES `groups` WRITE;
 /*!40000 ALTER TABLE `groups` DISABLE KEYS */;
-INSERT INTO `groups` VALUES (1,'2026-12-27 02:11:23','2026-12-27 02:11:23','Individual','Clients who are not in a group');
+INSERT INTO `groups` VALUES (1,'2026-12-27 02:14:07','2026-12-27 02:14:07','Individual','Clients who are not in a group');
 /*!40000 ALTER TABLE `groups` ENABLE KEYS */;
 UNLOCK TABLES;
 DROP TABLE IF EXISTS `guarantors`;
@@ -404,7 +404,7 @@ CREATE TABLE `loan_products` (
 
 LOCK TABLES `loan_products` WRITE;
 /*!40000 ALTER TABLE `loan_products` DISABLE KEYS */;
-INSERT INTO `loan_products` VALUES (1,'Standard','LAF taken from the client\'s LAF balance',1,'standard',10.00,10.00,0.00,0.00,NULL,1.00,NULL,NULL,'[\"monthly\"]',1,100,'[\"National ID Copy\"]',NULL,'2026-12-27 02:11:22','2026-12-27 02:11:22'),(2,'Manual Fee','Application fee paid before approval, no LAF',1,'manual_fee',2.00,5.00,0.00,0.00,NULL,1.00,NULL,NULL,'[\"monthly\"]',1,100,'[\"National ID Copy\"]',NULL,'2026-12-27 02:11:22','2026-12-27 02:11:22');
+INSERT INTO `loan_products` VALUES (1,'Standard','LAF taken from the client\'s LAF balance',1,'standard',10.00,10.00,0.00,0.00,NULL,1.00,NULL,NULL,'[\"monthly\"]',1,100,'[\"National ID Copy\"]',NULL,'2026-12-27 02:14:06','2026-12-27 02:14:06'),(2,'Manual Fee','Application fee paid before approval, no LAF',1,'manual_fee',2.00,5.00,0.00,0.00,NULL,1.00,NULL,NULL,'[\"monthly\"]',1,100,'[\"National ID Copy\"]',NULL,'2026-12-27 02:14:06','2026-12-27 02:14:06');
 /*!40000 ALTER TABLE `loan_products` ENABLE KEYS */;
 UNLOCK TABLES;
 DROP TABLE IF EXISTS `loan_securities`;
