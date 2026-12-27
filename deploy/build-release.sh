@@ -20,5 +20,6 @@ composer install --working-dir="$WORK/release" --no-dev --no-scripts --optimize-
 git -C "$WORK/release" add -A
 git -C "$WORK/release" add -f vendor
 git -C "$WORK/release" -c core.safecrlf=false commit -q -m "Release $(git rev-parse --short main)" || echo "Nothing new to release."
-git push -q origin release
+# Packages are a large upload: send it in one piece, and do not give up on a slow line
+git -c http.postBuffer=157286400 -c http.version=HTTP/1.1 push -q origin release
 echo "Release published."
