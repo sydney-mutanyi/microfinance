@@ -6,6 +6,7 @@ use App\Models\ExpenseType;
 use App\Models\Group;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
@@ -17,17 +18,19 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // Local development login only. Change this password before real use.
-        User::firstOrCreate(
-            ['email' => 'admin@microsystem.test'],
-            [
+        // The first admin's password is made up here and shown once. It is never kept in the code.
+        if (!User::where('role', 'admin')->exists()) {
+            $password = Str::password(16, symbols: false);
+            User::create([
                 'name' => 'System Admin',
                 'username' => 'admin',
-                'password' => 'Admin@12345',
+                'email' => env('ADMIN_EMAIL', 'admin@microsystem.test'),
+                'password' => $password,
                 'role' => 'admin',
                 'status' => 'active',
-            ]
-        );
+            ]);
+            $this->command?->warn('First admin: ' . env('ADMIN_EMAIL', 'admin@microsystem.test') . " / {$password} (shown only once; change it under Employees)");
+        }
 
         Group::firstOrCreate(['name' => 'Individual'], ['description' => 'Clients who are not in a group']);
 
