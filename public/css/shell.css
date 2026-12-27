@@ -1,0 +1,136 @@
+/* Side navigation and top bar. Sizes are in px and every class starts with "ms-", so the
+   Bootstrap version a page loads cannot change how these look. */
+:root {
+  --ms-side: 216px;
+  --ms-top: 52px;
+  --ms-ink: #0f172a;
+  --ms-text: #475569;
+  --ms-muted: #64748b;
+  --ms-line: #e2e8f0;
+  --ms-hover: #f1f5f9;
+  --ms-accent: #047857;
+  --ms-accent-soft: #ecfdf5;
+}
+/* The template also sets overflow on html, which makes body a scroll box of its own and
+   stops the menu and top bar from staying in place */
+html { overflow: visible; }
+.ms-shell { display: flex; min-height: 100vh; }
+.ms-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #f8fafc; }
+.ms-main > .alert { margin: 12px 20px 0; flex-shrink: 0; }
+.ms-main > .footer { margin-top: auto; background: transparent; }
+
+.ms-side, .ms-top { font-family: 'Inter', 'Segoe UI', sans-serif; line-height: 1.4; }
+.ms-side *, .ms-top * { box-sizing: border-box; }
+.ms-side a, .ms-top a { text-decoration: none; }
+.ms-side p, .ms-side ul, .ms-top p { margin: 0; padding: 0; list-style: none; }
+.ms-side :focus-visible, .ms-top :focus-visible { outline: 2px solid var(--ms-accent); outline-offset: 2px; }
+
+/* ---- Side navigation ---- */
+.ms-side {
+  position: sticky; top: 0; z-index: 1030;
+  width: var(--ms-side); height: 100vh; flex-shrink: 0;
+  display: flex; flex-direction: column;
+  background: #fff; border-right: 1px solid var(--ms-line);
+  transition: width .2s ease, transform .2s ease;
+}
+.ms-brand { display: flex; align-items: center; gap: 10px; height: var(--ms-top); padding: 0 16px; flex-shrink: 0; border-bottom: 1px solid var(--ms-line); }
+/* Shows only the emblem: the logo file has wide white margins and the name in small print */
+.ms-brand-mark { width: 32px; height: 32px; flex-shrink: 0; background-repeat: no-repeat; background-size: 128px auto; background-position: -41px -29px; }
+.ms-brand-text { min-width: 0; white-space: nowrap; }
+.ms-brand-text strong { display: block; font-size: 14px; font-weight: 600; line-height: 1.25; letter-spacing: -.2px; color: var(--ms-ink); }
+.ms-brand-text small { display: block; font-size: 12px; line-height: 1.25; color: var(--ms-muted); }
+
+.ms-nav { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+.ms-side .ms-nav-head:first-child { display: none; }
+.ms-side .ms-nav-head { padding: 10px 10px 3px; font-size: 12px; font-weight: 500; color: var(--ms-muted); white-space: nowrap; }
+.ms-link {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  width: 100%; height: 32px; padding: 0 10px; margin-bottom: 1px;
+  border: 0; border-radius: 6px; background: transparent;
+  font: 500 13px 'Inter', 'Segoe UI', sans-serif; text-align: left; white-space: nowrap;
+  color: var(--ms-text); cursor: pointer; transition: background .15s, color .15s;
+}
+.ms-link i { font-size: 18px; line-height: 1; width: 18px; flex-shrink: 0; text-align: center; color: var(--ms-muted); }
+.ms-link:hover { background: var(--ms-hover); color: var(--ms-ink); }
+.ms-link.is-active, .ms-link.is-active i { color: var(--ms-accent); }
+.ms-link.is-active { background: var(--ms-accent-soft); font-weight: 600; }
+.ms-count { margin-left: auto; min-width: 22px; padding: 1px 6px; border-radius: 6px; background: #fef3c7; color: #92400e; font-size: 12px; font-weight: 600; text-align: center; }
+.ms-side .ms-side-foot { width: auto; flex-shrink: 0; margin: 8px; }
+.ms-side-foot:hover, .ms-side-foot:hover i { color: #b91c1c; }
+
+/* ---- Top bar ---- */
+.ms-top {
+  position: sticky; top: 0; z-index: 1020;
+  display: flex; align-items: center; gap: 8px;
+  height: var(--ms-top); padding: 0 20px 0 12px; flex-shrink: 0;
+  background: #fff; border-bottom: 1px solid var(--ms-line);
+}
+.ms-top .ms-top-title { flex-shrink: 0; font-size: 16px; font-weight: 600; color: var(--ms-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-icon-btn { position: relative; width: 34px; height: 34px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--ms-text); cursor: pointer; }
+.ms-icon-btn i { font-size: 20px; line-height: 1; }
+.ms-icon-btn:hover { background: var(--ms-hover); color: var(--ms-ink); }
+.ms-dot { position: absolute; top: -1px; left: 18px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; box-shadow: 0 0 0 2px #fff; background: #b91c1c; color: #fff; font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; }
+
+.ms-search { position: relative; flex: 0 1 300px; margin: 0 0 0 auto; }
+.ms-search i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 18px; line-height: 1; color: var(--ms-muted); pointer-events: none; }
+.ms-search input { width: 100%; height: 34px; padding: 0 10px 0 34px; border: 1px solid var(--ms-line); border-radius: 8px; background: #f8fafc; font: 400 13px 'Inter', 'Segoe UI', sans-serif; color: var(--ms-ink); }
+.ms-search input::placeholder { color: var(--ms-muted); opacity: 1; }
+.ms-search input:focus { outline: 0; background: #fff; border-color: var(--ms-accent); box-shadow: 0 0 0 3px rgba(4, 120, 87, .12); }
+
+.ms-top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.ms-top .ms-new { display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 12px 0 8px; border-radius: 8px; background: var(--ms-accent); color: #fff; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.ms-new i { font-size: 18px; line-height: 1; }
+.ms-top .ms-new:hover { background: #065f46; color: #fff; }
+
+.ms-user { position: relative; }
+.ms-user summary { display: flex; align-items: center; gap: 8px; padding: 3px 6px 3px 3px; border-radius: 8px; list-style: none; cursor: pointer; }
+.ms-user summary::-webkit-details-marker { display: none; }
+.ms-user summary:hover, .ms-user[open] summary { background: var(--ms-hover); }
+.ms-avatar { width: 28px; height: 28px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #1e3a5f; color: #fff; font-size: 12px; font-weight: 600; }
+.ms-user-text { max-width: 150px; }
+.ms-user strong, .ms-user small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-user strong { font-size: 13px; font-weight: 500; color: var(--ms-ink); }
+.ms-user small { font-size: 12px; color: var(--ms-muted); }
+.ms-user summary > i { font-size: 18px; line-height: 1; color: var(--ms-muted); }
+.ms-user-menu { position: absolute; right: 0; top: calc(100% + 8px); width: 240px; padding: 6px; background: #fff; border: 1px solid var(--ms-line); border-radius: 10px; box-shadow: 0 12px 28px -8px rgba(15, 23, 42, .18); }
+.ms-top .ms-user-menu p { padding: 6px 10px 8px; margin-bottom: 6px; border-bottom: 1px solid var(--ms-line); }
+.ms-user-menu button { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #b91c1c; font: 500 13px 'Inter', 'Segoe UI', sans-serif; cursor: pointer; }
+.ms-user-menu button:hover { background: #fef2f2; }
+.ms-user-menu button i { font-size: 18px; line-height: 1; }
+
+.ms-backdrop { display: none; }
+
+/* ---- Collapsed to icons (desktop) ---- */
+@media (min-width: 992px) {
+  .ms-collapsed { --ms-side: 56px; }
+  .ms-collapsed .ms-brand { padding: 0 12px; }
+  .ms-collapsed .ms-brand-text, .ms-collapsed .ms-link span { display: none; }
+  .ms-collapsed .ms-link { justify-content: center; padding: 0; }
+  .ms-collapsed .ms-side .ms-nav-head { height: 1px; padding: 0; margin: 8px; overflow: hidden; background: var(--ms-line); color: transparent; }
+  .ms-collapsed .ms-nav-head:first-child { display: none; }
+  .ms-collapsed .ms-count { position: absolute; top: 1px; right: 0; min-width: 18px; padding: 1px 4px; font-size: 11px; }
+}
+
+/* ---- Tablet and phone: the menu slides over the page ---- */
+@media (max-width: 991.98px) {
+  .ms-side { position: fixed; left: 0; top: 0; z-index: 1035; width: min(280px, 85vw); height: 100dvh; transform: translateX(-100%); visibility: hidden; transition: transform .2s ease, visibility 0s .2s; }
+  .ms-drawer-open .ms-side { transform: none; visibility: visible; transition: transform .2s ease; box-shadow: 0 0 40px rgba(15, 23, 42, .2); }
+  .ms-drawer-open .ms-backdrop { display: block; position: fixed; inset: 0; z-index: 1032; background: rgba(15, 23, 42, .45); }
+  .ms-user-text, .ms-user summary > i { display: none; }
+  .ms-user summary { padding: 3px; }
+  .ms-link { height: 42px; font-size: 14px; }
+}
+@media (max-width: 767.98px) {
+  .ms-top { padding: 0 8px; gap: 4px; }
+  .ms-icon-btn { width: 40px; height: 40px; }
+  .ms-dot { left: 21px; top: 1px; }
+  .ms-top .ms-top-title { flex-shrink: 1; min-width: 0; }
+  /* Clients has its own search, and the full field does not fit here */
+  .ms-search { display: none; }
+  .ms-top-actions { margin-left: auto; gap: 4px; }
+  .ms-top .ms-new { width: 36px; height: 36px; padding: 0; justify-content: center; }
+  .ms-new span { display: none; }
+  .ms-main > .alert { margin: 12px 12px 0; }
+}
+@media (prefers-reduced-motion: reduce) { .ms-side { transition: none; } }
+@media print { .ms-side, .ms-top { display: none; } }
