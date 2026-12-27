@@ -1,8 +1,9 @@
 #!/bin/bash
 # Installs the app, or updates it when run again. Run as root on the web server, from the release branch:
 #   bash deploy/deploy.sh SITE_USER DOMAIN
-# The code stays where this script is. The site's folder gets a small index.php that starts it, and links to
-# the css, js and images. The folder itself cannot be a link: Apache here refuses that.
+# This checkout is root's own copy of the code. What runs is a copy of it in the site user's home, the only
+# place the server lets a site read. The site's folder gets a small index.php that starts it, and links to
+# the css, js and images.
 # The server's hardened kernel does not let root run Composer or let PHP run by root write files, so
 # nothing here runs Laravel: packages and tables come ready made from build-release.sh.
 set -euo pipefail
@@ -10,7 +11,11 @@ set -euo pipefail
 SITE_USER=${1:?Usage: deploy.sh SITE_USER DOMAIN}
 DOMAIN=${2:?Usage: deploy.sh SITE_USER DOMAIN}
 NAME=${DOMAIN%%.*}
-APP=$(cd "$(dirname "$0")/.." && pwd -P)
+SRC=$(cd "$(dirname "$0")/.." && pwd -P)
+APPS=/home/$SITE_USER/apps
+APP=$APPS/$NAME
+NEW=$SRC.new    # beside the checkout, so only root can touch it while it is prepared
+OLD=$SRC.old
 DOCROOT=/home/$SITE_USER/subs/$DOMAIN
 DB=${SITE_USER}_${NAME}
 ADMIN_FILE=/root/$NAME-first-admin.txt
@@ -22,9 +27,10 @@ trap 'echo; echo "== STOPPED at line $LINENO. Nothing after this point was done.
 
 [ "$(id -u)" = 0 ] || stop "Run this as root."
 umask 022
-[ -f "$APP/vendor/autoload.php" ] && [ -f "$APP/deploy/install.sql" ] || stop "$APP is not the release branch."
-# Only root may be able to change the code
-DIR=$APP
+[ -f "$SRC/vendor/autoload.php" ] && [ -f "$SRC/deploy/install.sql" ] || stop "$SRC is not the release branch."
+# Only root may be able to change this copy
+chown -R root:root "$SRC"
+DIR=$SRC
 while :; do
     if [ "$(stat -c %u "$DIR")" != 0 ] || [ -n "$(find "$DIR" -maxdepth 0 -perm /022)" ]; then
         stop "$DIR can be changed by users other than root. Put the app somewhere only root controls."
@@ -37,19 +43,19 @@ if [ $OURS = no ] && [ -n "$(ls -A "$DOCROOT")" ]; then
     stop "$DOCROOT is not empty. Move its files away first."
 fi
 
-if [ -f "$APP/.env" ]; then
+if [ -f "$SRC/.env" ]; then
     step "Back up the database"
     (umask 077; mkdir -p "/root/$NAME-backups"
      mysqldump --single-transaction "$DB" | gzip > "/root/$NAME-backups/$(date +%Y%m%d-%H%M%S).sql.gz")
 
     step "Get the latest code"
-    git -C "$APP" fetch -q origin release
+    git -C "$SRC" fetch -q origin release
     DONE=$(mysql -N "$DB" -e 'SELECT migration FROM migrations')
-    for file in $(git -C "$APP" ls-tree --name-only origin/release database/migrations/); do
+    for file in $(git -C "$SRC" ls-tree --name-only origin/release database/migrations/); do
         grep -qxF "$(basename "$file" .php)" <<< "$DONE" \
             || stop "This update changes the database ($(basename "$file")), which this script cannot do. The site was not changed."
     done
-    git -C "$APP" merge -q --ff-only origin/release
+    git -C "$SRC" merge -q --ff-only origin/release
 else
     step "Create the database"
     [ -z "$(mysql -N -e "SHOW DATABASES LIKE '$DB'")" ] || stop "Database $DB already exists but the app has no .env. Nothing was changed."
@@ -60,7 +66,7 @@ CREATE DATABASE \`$DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER '$DB'@'localhost' IDENTIFIED BY '$DB_PASS';
 GRANT ALL PRIVILEGES ON \`$DB\`.* TO '$DB'@'localhost';
 SQL
-    mysql "$DB" < "$APP/deploy/install.sql"
+    mysql "$DB" < "$SRC/deploy/install.sql"
 
     step "Create the first admin"
     ADMIN_PASS=$(openssl rand -hex 10)
@@ -76,14 +82,32 @@ SQL
     (umask 077; sed -e "s|^APP_URL=.*|APP_URL=https://$DOMAIN|" \
         -e "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" \
         -e "s|^DB_DATABASE=.*|DB_DATABASE=$DB|" -e "s|^DB_USERNAME=.*|DB_USERNAME=$DB|" \
-        -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$DB_PASS|" "$APP/.env.production.example" > "$APP/.env")
+        -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$DB_PASS|" "$SRC/.env.production.example" > "$SRC/.env")
 fi
 
-step "Set permissions"
-# The site's user owns only storage/ and public/, and is the only one who can read .env
-rm -f "$APP"/storage/framework/views/*.php   # pages prepared from the previous version
-chown -R "$SITE_USER:$SITE_USER" "$APP/storage" "$APP/public"
-chown "root:$SITE_USER" "$APP/.env"; chmod 640 "$APP/.env"
+step "Copy the app into place"
+for dir in "$APPS" "$APP"; do [ ! -L "$dir" ] || stop "$dir is a link. Remove it first."; done
+[ -d "$APPS" ] || install -d -o "$SITE_USER" -g "$SITE_USER" -m 711 "$APPS"
+chmod 600 "$SRC/.env"
+rm -rf "$NEW" "$OLD"
+cp -a "$SRC" "$NEW"
+rm -rf "$NEW/.git"
+chown -R "$SITE_USER:$SITE_USER" "$NEW"
+# storage/ holds the uploaded documents, so it always moves along with the running copy
+UPDATE=no
+if [ -d "$APP" ]; then
+    UPDATE=yes
+    mv "$APP" "$OLD"
+    rm -rf "$NEW/storage"
+    mv "$OLD/storage" "$NEW/storage"
+fi
+mv "$NEW" "$APP"
+undo_copy() {
+    if [ $UPDATE = yes ]; then
+        mv "$APP/storage" "$OLD/storage"; mv "$APP" "$NEW"; mv "$OLD" "$APP"
+        echo "The previous version is running again."
+    fi
+}
 
 step "Point the site at the app"
 ITEMS=()
@@ -108,11 +132,13 @@ if [ "$(status login)" != 200 ]; then
     grep -h ERROR "$APP"/storage/logs/*.log 2>/dev/null | tail -n 3 | cut -c1-400 || true
     tail -q -n 200 /usr/local/apache/logs/error_log /usr/local/apache/domlogs/"$DOMAIN"*error* 2>/dev/null \
         | grep -F "/home/$SITE_USER/subs/$DOMAIN" | tail -n 4 | cut -c1-400 || true
+    undo_copy
     if [ $OURS = no ]; then
         clear_site
         echo "The site's folder is empty again, as it was."
     fi
     echo "== STOPPED"; exit 1
 fi
+rm -rf "$OLD"
 [ ! -f "$ADMIN_FILE" ] || echo "The first admin's login is in $ADMIN_FILE"
 echo "== FINISHED"
