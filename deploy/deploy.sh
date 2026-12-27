@@ -1,7 +1,8 @@
 #!/bin/bash
 # Installs the app, or updates it when run again. Run as root on the web server:
 #   bash deploy/deploy.sh SITE_USER DOMAIN
-# The code stays in /opt/apps/NAME; the site's folder becomes a link to its public part.
+# The code stays where this script is; the site's folder becomes a link to its public part.
+# It must be the release branch (see build-release.sh): the server's kernel does not let root run Composer.
 # Root runs the code here on every update, so the site's user must not be able to change it:
 # that user owns only storage/ and public/.
 set -euo pipefail
@@ -10,8 +11,7 @@ SITE_USER=${1:?Usage: deploy.sh SITE_USER DOMAIN}
 DOMAIN=${2:?Usage: deploy.sh SITE_USER DOMAIN}
 NAME=${DOMAIN%%.*}
 HOME_DIR=/home/$SITE_USER
-APPS=/opt/apps
-APP=$APPS/$NAME
+APP=$(cd "$(dirname "$0")/.." && pwd -P)
 DOCROOT=$HOME_DIR/subs/$DOMAIN
 DB=${SITE_USER}_${NAME}
 ADMIN_FILE=/root/$NAME-first-admin.txt
@@ -27,7 +27,16 @@ trap 'echo; echo "== STOPPED at line $LINENO. Nothing after this point was done.
 
 [ "$(id -u)" = 0 ] || { echo "Run this as root."; exit 1; }
 umask 022
-[ -f "$APP/artisan" ] || { echo "The app is not in $APP."; exit 1; }
+[ -f "$APP/vendor/autoload.php" ] || { echo "$APP is not the release branch."; exit 1; }
+DIR=$APP
+while :; do
+    if [ "$(stat -c %u "$DIR")" != 0 ] || [ -n "$(find "$DIR" -maxdepth 0 -perm /022)" ]; then
+        echo "$DIR can be changed by users other than root. Put the app somewhere only root controls."; exit 1
+    fi
+    [ "$DIR" = / ] && break
+    DIR=$(dirname "$DIR")
+done
+artisan --version
 if [ ! -L "$DOCROOT" ] && [ -n "$(ls -A "$DOCROOT")" ]; then
     echo "$DOCROOT is not empty. Move its files away first."; exit 1
 fi
@@ -43,16 +52,6 @@ if [ $FIRST = no ]; then
     artisan down --retry=30 || true
     git -C "$APP" pull --ff-only
 fi
-
-step "Install packages"
-if [ ! -f "$APPS/composer.phar" ]; then
-    curl -fsSL https://getcomposer.org/download/latest-stable/composer.phar -o /root/composer.phar.new
-    WANT=$(curl -fsSL https://getcomposer.org/download/latest-stable/composer.phar.sha256 | cut -c1-64)
-    [ "$(sha256sum /root/composer.phar.new | cut -c1-64)" = "$WANT" ] || { echo "Composer download is damaged."; exit 1; }
-    install -m 644 /root/composer.phar.new "$APPS/composer.phar"
-    rm -f /root/composer.phar.new
-fi
-COMPOSER_ALLOW_SUPERUSER=1 php "$APPS/composer.phar" install --working-dir="$APP" --no-plugins --no-scripts --no-dev --optimize-autoloader --no-interaction --no-progress --quiet
 
 if [ $FIRST = yes ]; then
     step "Create the database and settings"
@@ -73,9 +72,10 @@ step "Set up the tables"
 rm -f "$APP"/bootstrap/cache/*.php   # may name packages from the previous version
 artisan package:discover --quiet
 artisan migrate --force
-if [ $FIRST = yes ]; then
+if [ ! -f "$ADMIN_FILE" ]; then
     # Shows the first admin's password once, so it goes to a file only root can read
-    (umask 077; ADMIN_EMAIL="admin@$DOMAIN" php "$APP/artisan" db:seed --force > "$ADMIN_FILE")
+    (umask 077; ADMIN_EMAIL="admin@$DOMAIN" php "$APP/artisan" db:seed --force > "$ADMIN_FILE.new")
+    mv -f "$ADMIN_FILE.new" "$ADMIN_FILE"
 fi
 
 step "Speed up for production"
