@@ -5,6 +5,12 @@
 
     RewriteEngine On
 
+    # The live site is HTTPS only; certificate renewal needs plain HTTP
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP_HOST} ^microfinance\.digitalvortexltd\.com$ [NC]
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
