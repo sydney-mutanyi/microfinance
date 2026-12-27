@@ -1,86 +1,87 @@
 #!/bin/bash
-# Installs the app, or updates it when run again. Run as root on the web server:
+# Installs the app, or updates it when run again. Run as root on the web server, from the release branch:
 #   bash deploy/deploy.sh SITE_USER DOMAIN
 # The code stays where this script is; the site's folder becomes a link to its public part.
-# It must be the release branch (see build-release.sh): the server's kernel does not let root run Composer.
-# Root runs the code here on every update, so the site's user must not be able to change it:
-# that user owns only storage/ and public/.
+# The server's hardened kernel does not let root run Composer or let PHP run by root write files, so
+# nothing here runs Laravel: packages and tables come ready made from build-release.sh.
 set -euo pipefail
 
 SITE_USER=${1:?Usage: deploy.sh SITE_USER DOMAIN}
 DOMAIN=${2:?Usage: deploy.sh SITE_USER DOMAIN}
 NAME=${DOMAIN%%.*}
-HOME_DIR=/home/$SITE_USER
 APP=$(cd "$(dirname "$0")/.." && pwd -P)
-DOCROOT=$HOME_DIR/subs/$DOMAIN
+DOCROOT=/home/$SITE_USER/subs/$DOMAIN
 DB=${SITE_USER}_${NAME}
 ADMIN_FILE=/root/$NAME-first-admin.txt
+ADMIN_EMAIL=admin@$DOMAIN
 
 step() { echo; echo "== $*"; }
-artisan() { php "$APP/artisan" "$@"; }
-# storage/ and public/ to the site's user; .env readable by it and no one else
-set_owners() {
-    chown -R "$SITE_USER:$SITE_USER" "$APP/storage" "$APP/public"
-    chown "root:$SITE_USER" "$APP/.env"; chmod 640 "$APP/.env"
-}
+stop() { echo; echo "$*"; echo "== STOPPED"; exit 1; }
 trap 'echo; echo "== STOPPED at line $LINENO. Nothing after this point was done."' ERR
 
-[ "$(id -u)" = 0 ] || { echo "Run this as root."; exit 1; }
+[ "$(id -u)" = 0 ] || stop "Run this as root."
 umask 022
-[ -f "$APP/vendor/autoload.php" ] || { echo "$APP is not the release branch."; exit 1; }
+[ -f "$APP/vendor/autoload.php" ] && [ -f "$APP/deploy/install.sql" ] || stop "$APP is not the release branch."
+# Only root may be able to change the code
 DIR=$APP
 while :; do
     if [ "$(stat -c %u "$DIR")" != 0 ] || [ -n "$(find "$DIR" -maxdepth 0 -perm /022)" ]; then
-        echo "$DIR can be changed by users other than root. Put the app somewhere only root controls."; exit 1
+        stop "$DIR can be changed by users other than root. Put the app somewhere only root controls."
     fi
     [ "$DIR" = / ] && break
     DIR=$(dirname "$DIR")
 done
-artisan --version
 if [ ! -L "$DOCROOT" ] && [ -n "$(ls -A "$DOCROOT")" ]; then
-    echo "$DOCROOT is not empty. Move its files away first."; exit 1
+    stop "$DOCROOT is not empty. Move its files away first."
 fi
 
-FIRST=no; [ -f "$APP/.env" ] || FIRST=yes
-
-if [ $FIRST = no ]; then
+if [ -f "$APP/.env" ]; then
     step "Back up the database"
-    umask 077; mkdir -p "/root/$NAME-backups"
-    mysqldump --single-transaction "$DB" | gzip > "/root/$NAME-backups/$(date +%Y%m%d-%H%M%S).sql.gz"
-    umask 022
-    step "Get the latest code"
-    artisan down --retry=30 || true
-    git -C "$APP" pull --ff-only
-fi
+    (umask 077; mkdir -p "/root/$NAME-backups"
+     mysqldump --single-transaction "$DB" | gzip > "/root/$NAME-backups/$(date +%Y%m%d-%H%M%S).sql.gz")
 
-if [ $FIRST = yes ]; then
-    step "Create the database and settings"
-    # The password is made here and only ever written to .env
+    step "Get the latest code"
+    git -C "$APP" fetch -q origin release
+    DONE=$(mysql -N "$DB" -e 'SELECT migration FROM migrations')
+    for file in $(git -C "$APP" ls-tree --name-only origin/release database/migrations/); do
+        grep -qxF "$(basename "$file" .php)" <<< "$DONE" \
+            || stop "This update changes the database ($(basename "$file")), which this script cannot do. The site was not changed."
+    done
+    git -C "$APP" merge -q --ff-only origin/release
+else
+    step "Create the database"
+    [ -z "$(mysql -N -e "SHOW DATABASES LIKE '$DB'")" ] || stop "Database $DB already exists but the app has no .env. Nothing was changed."
+    # The passwords are made here. This one is only ever written to .env.
     DB_PASS=$(openssl rand -hex 24)
     mysql <<SQL
 CREATE DATABASE \`$DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER '$DB'@'localhost' IDENTIFIED BY '$DB_PASS';
 GRANT ALL PRIVILEGES ON \`$DB\`.* TO '$DB'@'localhost';
 SQL
+    mysql "$DB" < "$APP/deploy/install.sql"
+
+    step "Create the first admin"
+    ADMIN_PASS=$(openssl rand -hex 10)
+    HASH=$(php -r 'echo password_hash(trim(fgets(STDIN)), PASSWORD_BCRYPT, ["cost" => 12]);' <<< "$ADMIN_PASS")
+    [ ${#HASH} = 60 ] || stop "The admin password could not be prepared."
+    (umask 077; printf 'Address:  https://%s\nLogin:    %s\nPassword: %s\nChange it after signing in, then delete this file.\n' "$DOMAIN" "$ADMIN_EMAIL" "$ADMIN_PASS" > "$ADMIN_FILE")
+    mysql "$DB" <<SQL
+INSERT INTO users (name, username, email, password, role, status, created_at, updated_at)
+VALUES ('System Admin', 'admin', '$ADMIN_EMAIL', '$HASH', 'admin', 'active', UTC_TIMESTAMP(), UTC_TIMESTAMP());
+SQL
+
+    step "Write the settings"
     (umask 077; sed -e "s|^APP_URL=.*|APP_URL=https://$DOMAIN|" \
         -e "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" \
         -e "s|^DB_DATABASE=.*|DB_DATABASE=$DB|" -e "s|^DB_USERNAME=.*|DB_USERNAME=$DB|" \
         -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$DB_PASS|" "$APP/.env.production.example" > "$APP/.env")
 fi
 
-step "Set up the tables"
-rm -f "$APP"/bootstrap/cache/*.php   # may name packages from the previous version
-artisan package:discover --quiet
-artisan migrate --force
-if [ ! -f "$ADMIN_FILE" ]; then
-    # Shows the first admin's password once, so it goes to a file only root can read
-    (umask 077; ADMIN_EMAIL="admin@$DOMAIN" php "$APP/artisan" db:seed --force > "$ADMIN_FILE.new")
-    mv -f "$ADMIN_FILE.new" "$ADMIN_FILE"
-fi
-
-step "Speed up for production"
-artisan optimize --quiet
-set_owners
+step "Set permissions"
+# The site's user owns only storage/ and public/, and is the only one who can read .env
+rm -f "$APP"/storage/framework/views/*.php   # pages prepared from the previous version
+chown -R "$SITE_USER:$SITE_USER" "$APP/storage" "$APP/public"
+chown "root:$SITE_USER" "$APP/.env"; chmod 640 "$APP/.env"
 
 step "Point the site at the app"
 NEW_LINK=no
@@ -90,22 +91,20 @@ if [ ! -L "$DOCROOT" ]; then
     ln -s "$APP/public" "$DOCROOT"
     chown -h "$SITE_USER:$SITE_USER" "$DOCROOT"
 fi
-artisan up || true
 
 step "Check"
-for path in login register .env composer.json; do
-    printf '%-14s %s\n' "/$path" "$(curl -sk -m 20 -o /dev/null -w '%{http_code}' "https://$DOMAIN/$path" || true)"
-done
+status() { curl -sk -m 20 -o /dev/null -w '%{http_code}' "https://$DOMAIN/$1" || true; }
+for path in login register .env composer.json; do printf '%-14s %s\n' "/$path" "$(status "$path")"; done
 stat -c '%n %U:%G %a' "$APP/.env"
-if [ "$(curl -sk -m 20 -o /dev/null -w '%{http_code}' "https://$DOMAIN/login" || true)" != 200 ]; then
+if [ "$(status login)" != 200 ]; then
     echo; echo "The login page did not open. Recent errors:"
-    tail -n 5 "$APP"/storage/logs/*.log 2>/dev/null | cut -c1-300 || true
+    grep -h ERROR "$APP"/storage/logs/*.log 2>/dev/null | tail -n 3 | cut -c1-400 || true
     if [ $NEW_LINK = yes ]; then
-        rm "$DOCROOT"   # only the link
+        rm -f "$DOCROOT"   # only the link
         install -d -o "$SITE_USER" -g nobody -m 750 "$DOCROOT"
         echo "The site's folder was put back as it was."
     fi
     echo "== STOPPED"; exit 1
 fi
-[ $FIRST = yes ] && echo "The first admin's login is in $ADMIN_FILE"
+[ ! -f "$ADMIN_FILE" ] || echo "The first admin's login is in $ADMIN_FILE"
 echo "== FINISHED"
